@@ -6,6 +6,7 @@
 FROM vllm/vllm-openai:v0.9.2
 
 RUN pip install --no-cache-dir runpod requests
+RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('nanonets/Nanonets-OCR2-3B')"
 
 WORKDIR /app
 COPY handler.py /app/handler.py
