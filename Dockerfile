@@ -1,23 +1,42 @@
 # Custom RunPod serverless worker for nanonets/Nanonets-OCR2-3B.
-# Originally pinned to vLLM 0.9.2 (the version proven to serve this model
-# correctly — 0.15-0.20 hang/crash/garbage). Bases on the official vLLM
-# OpenAI image so the vLLM version is guaranteed, then adds a small RunPod
-# serverless handler that proxies jobs to the in-container vLLM OpenAI
-# server on 127.0.0.1:8000.
+# Bases on the official vLLM OpenAI image so the vLLM version is guaranteed,
+# then adds a small RunPod serverless handler that proxies jobs to the
+# in-container vLLM OpenAI server on 127.0.0.1:8000.
 #
-# Bumped to v0.25.1 (from v0.9.2): RunPod started scheduling this account's
-# workers onto Blackwell-generation GPUs (SM120, e.g. "RTX PRO 6000
-# Blackwell MIG"). v0.9.2's bundled PyTorch/vLLM CUDA kernels predate
-# Blackwell and hang forever trying to initialize on that hardware (RunPod
-# then silently retries, which looks like an endless "initializing" state
-# from the outside) — confirmed live 2026-07-17 alongside the identical
-# issue on the sibling MiniCPM worker, which was fixed the same way.
-# v0.25.1 has Blackwell kernels and was verified end-to-end (real invoice
-# image -> correct OCR text, not garbage) on this same model class
-# (MiniCPM-V) before applying the same bump here; re-verify output quality
-# for Nanonets-OCR2-3B specifically after this deploys, given the prior
-# 0.15-0.20 regression note above.
-FROM vllm/vllm-openai:v0.25.1
+# ---------------------------------------------------------------------------
+# DO NOT UPGRADE vLLM PAST v0.10.2. Pinned deliberately.
+# ---------------------------------------------------------------------------
+# Nanonets-OCR2-3B is a Qwen2.5-VL-3B-Instruct fine-tune (config.json declares
+# Qwen2_5_VLForConditionalGeneration). vLLM >= 0.11 regressed Qwen2.5-VL
+# decoding: the model emits a stream of "!" (token id 0 — i.e. NaN logits
+# collapsing under argmax) instead of text. Upstream: vllm-project/vllm#27775
+# and #14126. v0.9.2 / v0.10.1 / v0.10.2 are the known-good versions.
+#
+# This is corroborated externally — HuggingFace's uv-scripts/ocr collection
+# ships a Nanonets-OCR2-3B recipe pinned to a v0.10.2 image with the same
+# rationale, after trying >=0.15.1 and reverting.
+#
+# Confirmed the hard way here (2026-07-17/18): we bumped to v0.25.1 to get
+# Blackwell (SM120) kernels after RunPod's scheduler started force-assigning
+# this account's workers to "RTX PRO 6000 Blackwell MIG 1g.24gb" (on which
+# v0.9.2 has no kernels and hangs at init forever). v0.25.1 booted but
+# returned pure "!!!!" garbage; so did v0.24.0. Reproduced on BOTH Blackwell
+# and real Ampere A40, and on text-only prompts with no image at all — so it
+# is a decode regression, not a hardware or vision-encoder problem. Ruled out
+# individually: --enforce-eager on/off, sampling params (temperature,
+# repetition_penalty), image DPI / prompt-token budget, and KV/prefix cache
+# reuse (fresh worker, first-ever request).
+#
+# The Blackwell hang is instead solved at the infra layer: the endpoint pins
+# gpuPoolIds=["AMPERE_48"], which structurally excludes a 24GB Blackwell MIG
+# slice and lands on real Ampere (NVIDIA A40) where v0.9.2 is native. We never
+# needed Blackwell — it was only ever forced on us by the scheduler.
+#
+# If you ever must run this on Blackwell: there is NO publicly confirmed
+# vLLM version that serves this model correctly on SM120. v0.15-0.20 are
+# known bad, v0.24/v0.25 confirmed bad here; v0.13/v0.14/v0.21-v0.23 are
+# untested. Verify OCR output on a real invoice before trusting any bump.
+FROM vllm/vllm-openai:v0.9.2
 
 RUN pip install --no-cache-dir runpod requests
 RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('nanonets/Nanonets-OCR2-3B')"

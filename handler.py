@@ -38,12 +38,9 @@ def _start_vllm() -> subprocess.Popen:
         "--gpu-memory-utilization", GPU_MEMORY_UTILIZATION,
         "--dtype", DTYPE,
         "--trust-remote-code",
-        # NOT --enforce-eager: vLLM >=0.11.0 has a confirmed regression
-        # (github.com/vllm-project/vllm/issues/27775) where enforce-eager
-        # produces garbled/repetitive output specifically for Qwen2.5-VL
-        # architecture models (Nanonets-OCR2-3B is a Qwen2.5-VL fine-tune).
-        # 0.9.2/0.10.1/0.10.2 (pre-regression) worked fine with it; on the
-        # v0.25.1 bump (needed for Blackwell SM120 support) it must stay off.
+        "--enforce-eager",
+        # Restored, matching the original proven-working launch args. See the
+        # Dockerfile header for why we are back on vLLM v0.9.2.
     ]
     print(f"[worker] launching vLLM: {' '.join(args)}", flush=True)
     return subprocess.Popen(args)
