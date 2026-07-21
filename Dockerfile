@@ -27,10 +27,12 @@
 # repetition_penalty), image DPI / prompt-token budget, and KV/prefix cache
 # reuse (fresh worker, first-ever request).
 #
-# The Blackwell hang is instead solved at the infra layer: the endpoint pins
-# gpuPoolIds=["AMPERE_48"], which structurally excludes a 24GB Blackwell MIG
-# slice and lands on real Ampere (NVIDIA A40) where v0.9.2 is native. We never
-# needed Blackwell — it was only ever forced on us by the scheduler.
+# The Blackwell hang is instead solved at the infra layer: the endpoint runs
+# the 24GB tier (AMPERE_24: A5000/3090/L4) with the "RTX PRO 6000 MIG 1g.24gb"
+# spec UNCHECKED in the RunPod console (endpoint -> Advanced -> Enabled GPU
+# types). That opt-out is console-only — no API field exists for it — and it is
+# required: gpuPoolIds/explicit GPU names alone do NOT exclude the MIG slice.
+# We never needed Blackwell — it was only ever forced on us by the scheduler.
 #
 # If you ever must run this on Blackwell: there is NO publicly confirmed
 # vLLM version that serves this model correctly on SM120. v0.15-0.20 are
@@ -40,15 +42,6 @@ FROM vllm/vllm-openai:v0.9.2
 
 RUN pip install --no-cache-dir runpod requests
 RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('nanonets/Nanonets-OCR2-3B')"
-
-# Model is baked into the image above. Without this, vLLM's
-# --trust-remote-code path still calls out to the Hub on every worker boot
-# to check for updated remote-code files; if that call hangs (HF
-# unreachable/slow from the host), the worker sits in "initializing"
-# forever with no crash and no unhealthy signal. Offline mode forces the
-# local cache. (Matches the fix already applied to the MiniCPM worker.)
-ENV HF_HUB_OFFLINE=1
-ENV TRANSFORMERS_OFFLINE=1
 
 WORKDIR /app
 COPY handler.py /app/handler.py
